@@ -1,0 +1,193 @@
+@model NebulaLicensingServer.DTOs.Licenses.Responses.PagedResult<NebulaLicensingServer.DTOs.AuditLogs.Responses.AuditLogResponse>
+@{
+    ViewData["Title"] = "Audit Logs";
+}
+
+<style>
+    .filter-bar {
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 20px;
+        margin-bottom: 24px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+    }
+    
+    .filter-label {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        margin-bottom: 6px;
+        display: block;
+    }
+    
+    .empty-state {
+        text-align: center;
+        padding: 80px 20px;
+        background: var(--bg-elevated);
+        border: 1px dashed var(--border);
+        border-radius: var(--radius);
+        margin-top: 20px;
+    }
+    
+    .empty-state-icon {
+        font-size: 64px;
+        color: var(--text-muted);
+        opacity: 0.5;
+        margin-bottom: 20px;
+        display: block;
+    }
+    
+    .empty-state h3 {
+        font-size: 18px;
+        color: var(--text-primary);
+        margin-bottom: 8px;
+    }
+    
+    .empty-state p {
+        font-size: 14px;
+        color: var(--text-secondary);
+        max-width: 400px;
+        margin: 0 auto;
+    }
+</style>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title"><i class="bi bi-clock-history me-2" style="color:var(--info)"></i>Audit Logs</h1>
+        <p class="page-subtitle">Persistent security and administration events</p>
+    </div>
+</div>
+
+<div class="filter-bar">
+    <form method="get" class="row g-3 align-items-end">
+        <div class="col-md-2">
+            <label class="filter-label">Administrator</label>
+            <div class="input-group">
+                <span class="input-group-text bg-transparent border-end-0" style="border-color:var(--border);color:var(--text-muted)"><i class="bi bi-person"></i></span>
+                <input name="user" class="form-control border-start-0 ps-0" placeholder="Username" value="@Context.Request.Query["user"]" />
+            </div>
+        </div>
+        <div class="col-md-2">
+            <label class="filter-label">Action</label>
+            <div class="input-group">
+                <span class="input-group-text bg-transparent border-end-0" style="border-color:var(--border);color:var(--text-muted)"><i class="bi bi-activity"></i></span>
+                <input name="action" class="form-control border-start-0 ps-0" placeholder="e.g. Generate" value="@Context.Request.Query["action"]" />
+            </div>
+        </div>
+        <div class="col-md-3">
+            <label class="filter-label">License Key</label>
+            <div class="input-group">
+                <span class="input-group-text bg-transparent border-end-0" style="border-color:var(--border);color:var(--text-muted)"><i class="bi bi-key"></i></span>
+                <input name="license" class="form-control border-start-0 ps-0" placeholder="XXXX-XXXX..." value="@Context.Request.Query["license"]" />
+            </div>
+        </div>
+        <div class="col-md-2">
+            <label class="filter-label">IP Address</label>
+            <div class="input-group">
+                <span class="input-group-text bg-transparent border-end-0" style="border-color:var(--border);color:var(--text-muted)"><i class="bi bi-globe"></i></span>
+                <input name="ipAddress" class="form-control border-start-0 ps-0" placeholder="192.168..." value="@Context.Request.Query["ipAddress"]" />
+            </div>
+        </div>
+        <div class="col-md-1">
+            <label class="filter-label">Items</label>
+            <select name="pageSize" class="form-select">
+                <option value="10" selected="@(Model.PageSize == 10)">10</option>
+                <option value="25" selected="@(Model.PageSize == 25)">25</option>
+                <option value="50" selected="@(Model.PageSize == 50)">50</option>
+                <option value="100" selected="@(Model.PageSize == 100)">100</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-grid">
+            <button class="btn btn-primary" type="submit">
+                <i class="bi bi-search me-1"></i> Search
+            </button>
+        </div>
+    </form>
+</div>
+
+@if (Model.Items.Count == 0)
+{
+    <div class="empty-state">
+        <i class="bi bi-journal-x empty-state-icon"></i>
+        <h3>No audit logs found</h3>
+        <p>Try adjusting your filters or search terms to find what you're looking for.</p>
+        <a href="/AuditLogs" class="btn btn-outline-secondary mt-3">Clear Filters</a>
+    </div>
+}
+else
+{
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="padding-left:24px">Timestamp</th>
+                            <th>User</th>
+                            <th>Action</th>
+                            <th>IP Address</th>
+                            <th>License</th>
+                            <th style="padding-right:24px">Result</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td style="padding-left:24px; white-space: nowrap;">
+                                <div class="fw-medium">@item.CreatedAt.ToString("dd MMM yyyy")</div>
+                                <div class="text-muted small">@item.CreatedAt.ToString("HH:mm:ss")</div>
+                            </td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="rounded-circle bg-secondary d-flex align-items-center justify-content-center text-white" style="width:24px;height:24px;font-size:10px;">
+                                        @(string.IsNullOrEmpty(item.Administrator) ? "?" : item.Administrator[..1].ToUpper())
+                                    </div>
+                                    <span class="fw-medium">@(string.IsNullOrEmpty(item.Administrator) ? "System" : item.Administrator)</span>
+                                </div>
+                            </td>
+                            <td><span class="badge bg-secondary">@item.Action</span></td>
+                            <td class="font-monospace small">@item.IpAddress</td>
+                            <td class="font-monospace small">@(string.IsNullOrEmpty(item.LicenseKey) ? "-" : item.LicenseKey)</td>
+                            <td style="padding-right:24px">
+                                @if (item.Result == "Success")
+                                {
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25"><i class="bi bi-check-circle me-1"></i>Success</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25"><i class="bi bi-x-circle me-1"></i>@item.Result</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            
+            <div class="card-footer bg-transparent border-top border-secondary border-opacity-25 d-flex justify-content-between align-items-center p-3">
+                <div class="small text-muted">
+                    Showing @Model.Items.Count items
+                </div>
+                <div class="btn-group">
+                    @{
+                        var currentQuery = Context.Request.Query;
+                        var baseRoute = "/AuditLogs?";
+                        foreach (var key in currentQuery.Keys)
+                        {
+                            if (key.ToLower() != "page")
+                            {
+                                baseRoute += $"{key}={currentQuery[key]}&";
+                            }
+                        }
+                    }
+                    <a class="btn btn-sm btn-outline-secondary @(Model.Page <= 1 ? "disabled" : "")" href="@(baseRoute)page=@(Model.Page - 1)">Previous</a>
+                    <a class="btn btn-sm btn-outline-secondary" href="@(baseRoute)page=@(Model.Page + 1)">Next</a>
+                </div>
+            </div>
+        </div>
+    </div>
+}

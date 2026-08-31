@@ -1,0 +1,428 @@
+@model IReadOnlyList<NebulaLicensingServer.DTOs.Administrators.Responses.AdministratorResponse>
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    ViewData["Title"] = "Administrators";
+    var tokens = Antiforgery.GetAndStoreTokens(Context);
+}
+
+<style>
+    .admin-avatar {
+        width: 38px; height: 38px;
+        border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+        flex-shrink: 0;
+    }
+
+    .role-badge-superadmin {
+        background: rgba(139,92,246,0.15);
+        color: #c4b5fd;
+        border: 1px solid rgba(139,92,246,0.35);
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+    }
+
+    .role-badge-admin {
+        background: rgba(59,130,246,0.12);
+        color: #93c5fd;
+        border: 1px solid rgba(59,130,246,0.3);
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+    }
+
+    .status-dot {
+        width: 7px; height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+        margin-right: 6px;
+    }
+
+    .status-dot.active { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    .status-dot.disabled { background: var(--danger); }
+
+    .action-btn {
+        background: transparent;
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+        border-radius: var(--radius-sm);
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all var(--transition);
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .action-btn:hover { border-color: var(--text-muted); color: var(--text-primary); background: var(--bg-hover); }
+    .action-btn.btn-warn:hover { border-color: var(--warning); color: var(--warning); background: var(--warning-subtle); }
+    .action-btn.btn-del:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-subtle); }
+    .action-btn.btn-enable:hover { border-color: var(--success); color: var(--success); background: var(--success-subtle); }
+
+    .empty-state {
+        text-align: center;
+        padding: 60px 20px;
+        color: var(--text-muted);
+    }
+
+    .empty-state i { font-size: 48px; margin-bottom: 16px; opacity: 0.4; display: block; }
+    .empty-state p { font-size: 14px; }
+</style>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title"><i class="bi bi-people-fill me-2" style="color:var(--accent)"></i>Administrators</h1>
+        <p class="page-subtitle">Manage administrator accounts and roles</p>
+    </div>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createAdminModal">
+        <i class="bi bi-person-plus-fill me-1"></i> Create Administrator
+    </button>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        @if (Model.Count == 0)
+        {
+            <div class="empty-state">
+                <i class="bi bi-people"></i>
+                <p>No administrators found.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="padding-left:24px">User</th>
+                            <th>Role</th>
+                            <th>Status</th>
+                            <th style="text-align:right;padding-right:24px">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adminTableBody">
+                        @foreach (var admin in Model)
+                        {
+                            var initials = string.Concat(admin.Username.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w[0])).ToUpper();
+                            if (initials.Length > 2) initials = initials[..2];
+                            var avatarColors = new[] { "#6366f1", "#8b5cf6", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#ec4899" };
+                            var avatarColor = avatarColors[Math.Abs(admin.Username.GetHashCode()) % avatarColors.Length];
+
+                            <tr data-admin-id="@admin.Id">
+                                <td style="padding-left:24px">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="admin-avatar" style="background: linear-gradient(135deg, @avatarColor, @avatarColor + '99')">@initials</div>
+                                        <div>
+                                            <div class="fw-semibold" style="font-size:14px">@admin.Username</div>
+                                            <div style="font-size:12px;color:var(--text-muted)">ID: @admin.Id.ToString()[..8]…</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (admin.Role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="role-badge-superadmin"><i class="bi bi-shield-fill me-1"></i>SuperAdmin</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="role-badge-admin"><i class="bi bi-person-badge me-1"></i>@admin.Role</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (admin.IsDisabled)
+                                    {
+                                        <span style="color:var(--danger);font-size:13px;font-weight:500">
+                                            <span class="status-dot disabled"></span>Disabled
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:var(--success);font-size:13px;font-weight:500">
+                                            <span class="status-dot active"></span>Active
+                                        </span>
+                                    }
+                                </td>
+                                <td style="text-align:right;padding-right:24px">
+                                    <div class="d-flex justify-content-end gap-2 flex-wrap">
+                                        <button class="action-btn js-reset-pw"
+                                                data-id="@admin.Id"
+                                                data-username="@admin.Username"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#resetPasswordModal">
+                                            <i class="bi bi-key"></i> Reset Password
+                                        </button>
+                                        <button class="action-btn @(admin.IsDisabled ? "btn-enable js-enable" : "btn-warn js-disable")"
+                                                data-id="@admin.Id"
+                                                data-disabled="@admin.IsDisabled.ToString().ToLower()"
+                                                data-username="@admin.Username">
+                                            @if (admin.IsDisabled)
+                                            {
+                                                <i class="bi bi-toggle-off"></i>
+                                                <span>Enable</span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-toggle-on"></i>
+                                                <span>Disable</span>
+                                            }
+                                        </button>
+                                        <button class="action-btn btn-del js-delete"
+                                                data-id="@admin.Id"
+                                                data-username="@admin.Username"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#deleteAdminModal">
+                                            <i class="bi bi-trash3"></i> Delete
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- ── CREATE ADMINISTRATOR MODAL ── -->
+<div class="modal fade" id="createAdminModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="createAdminForm">
+                <input type="hidden" name="__RequestVerificationToken" value="@tokens.RequestToken" />
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-person-plus-fill me-2" style="color:var(--accent)"></i>Create Administrator</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="createAdminError" class="alert alert-danger d-none"></div>
+                    <div class="mb-3">
+                        <label class="form-label">Username</label>
+                        <input type="text" class="form-control" id="createUsername" placeholder="Enter username" required />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-control" id="createPassword" placeholder="Enter password" required />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Role</label>
+                        <select class="form-select" id="createRole">
+                            <option value="Admin">Admin</option>
+                            <option value="SuperAdmin">SuperAdmin</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-primary" type="submit" id="btnCreateAdmin">
+                        <i class="bi bi-person-check me-1"></i> Create
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ── RESET PASSWORD MODAL ── -->
+<div class="modal fade" id="resetPasswordModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="resetPasswordForm">
+                <input type="hidden" name="__RequestVerificationToken" value="@tokens.RequestToken" />
+                <input type="hidden" id="resetAdminId" />
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-key me-2" style="color:var(--warning)"></i>Reset Password</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="resetPasswordError" class="alert alert-danger d-none"></div>
+                    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px">
+                        Resetting password for: <strong id="resetAdminUsername" style="color:var(--text-primary)"></strong>
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label">New Password</label>
+                        <input type="password" class="form-control" id="newPassword" placeholder="Enter new password" required />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-warning" type="submit">
+                        <i class="bi bi-key-fill me-1"></i> Reset Password
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ── DELETE CONFIRMATION MODAL ── -->
+<div class="modal fade" id="deleteAdminModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="deleteAdminForm">
+                <input type="hidden" name="__RequestVerificationToken" value="@tokens.RequestToken" />
+                <input type="hidden" id="deleteAdminId" />
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-trash3 me-2" style="color:var(--danger)"></i>Delete Administrator</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="deleteAdminError" class="alert alert-danger d-none"></div>
+                    <div class="alert alert-danger">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                        This action is <strong>permanent</strong> and cannot be undone.
+                    </div>
+                    <p style="font-size:13px;color:var(--text-secondary)">
+                        You are about to permanently delete administrator
+                        <strong id="deleteAdminUsername" style="color:var(--text-primary)"></strong>.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-danger" type="submit">
+                        <i class="bi bi-trash3-fill me-1"></i> Confirm Delete
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+
+    async function postForm(url, body) {
+        const params = new URLSearchParams({ ...body, __RequestVerificationToken: csrf });
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-TOKEN': csrf },
+            body: params.toString()
+        });
+        return res.json();
+    }
+
+    function showError(id, msg) {
+        const el = document.getElementById(id);
+        el.textContent = msg;
+        el.classList.remove('d-none');
+    }
+    function hideError(id) { document.getElementById(id).classList.add('d-none'); }
+
+    // ── Wire row buttons ──
+    function wireButtons() {
+        // Reset Password buttons
+        document.querySelectorAll('.js-reset-pw').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.getElementById('resetAdminId').value = btn.dataset.id;
+                document.getElementById('resetAdminUsername').textContent = btn.dataset.username;
+                document.getElementById('newPassword').value = '';
+                hideError('resetPasswordError');
+            });
+        });
+
+        // Disable/Enable buttons (no modal — direct AJAX)
+        document.querySelectorAll('.js-disable, .js-enable').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const id = btn.dataset.id;
+                const isCurrentlyDisabled = btn.dataset.disabled === 'true';
+                const newDisabled = !isCurrentlyDisabled;
+                btn.disabled = true;
+
+                const payload = await postForm('/Administrators/Disable', { id, isDisabled: newDisabled });
+                btn.disabled = false;
+
+                if (!payload.success) {
+                    showToast(payload.message || 'Operation failed.', 'danger');
+                    return;
+                }
+
+                showToast(`Administrator ${newDisabled ? 'disabled' : 'enabled'} successfully.`, 'success');
+                setTimeout(() => location.reload(), 800);
+            });
+        });
+
+        // Delete buttons
+        document.querySelectorAll('.js-delete').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.getElementById('deleteAdminId').value = btn.dataset.id;
+                document.getElementById('deleteAdminUsername').textContent = btn.dataset.username;
+                hideError('deleteAdminError');
+            });
+        });
+    }
+
+    wireButtons();
+
+    // ── Create admin ──
+    document.getElementById('createAdminForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        hideError('createAdminError');
+        const btn = document.getElementById('btnCreateAdmin');
+        btn.disabled = true;
+
+        const payload = await postForm('/Administrators/Create', {
+            username: document.getElementById('createUsername').value,
+            password: document.getElementById('createPassword').value,
+            role: document.getElementById('createRole').value
+        });
+
+        btn.disabled = false;
+        if (!payload.success) {
+            showError('createAdminError', payload.message || 'Failed to create administrator.');
+            return;
+        }
+
+        showToast('Administrator created successfully.', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('createAdminModal'))?.hide();
+        setTimeout(() => location.reload(), 800);
+    });
+
+    // ── Reset password ──
+    document.getElementById('resetPasswordForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        hideError('resetPasswordError');
+
+        const payload = await postForm('/Administrators/ResetPassword', {
+            id: document.getElementById('resetAdminId').value,
+            password: document.getElementById('newPassword').value
+        });
+
+        if (!payload.success) {
+            showError('resetPasswordError', payload.message || 'Failed to reset password.');
+            return;
+        }
+
+        showToast('Password reset successfully.', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('resetPasswordModal'))?.hide();
+    });
+
+    // ── Delete admin ──
+    document.getElementById('deleteAdminForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        hideError('deleteAdminError');
+
+        const payload = await postForm('/Administrators/Delete', {
+            id: document.getElementById('deleteAdminId').value
+        });
+
+        if (!payload.success) {
+            showError('deleteAdminError', payload.message || 'Failed to delete administrator.');
+            return;
+        }
+
+        showToast('Administrator deleted.', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('deleteAdminModal'))?.hide();
+        setTimeout(() => location.reload(), 800);
+    });
+</script>
+}

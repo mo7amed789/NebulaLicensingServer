@@ -1,0 +1,278 @@
+@model NebulaLicensingServer.ViewModels.Dashboard.LicenseListItemViewModel
+@{
+    ViewData["Title"] = "License Details";
+}
+
+<style>
+    .timeline {
+        position: relative;
+        padding-left: 30px;
+        margin: 20px 0;
+    }
+    .timeline::before {
+        content: '';
+        position: absolute;
+        left: 11px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--border);
+    }
+    .timeline-item {
+        position: relative;
+        margin-bottom: 20px;
+    }
+    .timeline-item:last-child {
+        margin-bottom: 0;
+    }
+    .timeline-dot {
+        position: absolute;
+        left: -30px;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--bg-elevated);
+        border: 2px solid var(--accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1;
+    }
+    .timeline-dot i {
+        font-size: 10px;
+        color: var(--accent);
+    }
+    .timeline-dot.success { border-color: var(--success); }
+    .timeline-dot.success i { color: var(--success); }
+    .timeline-dot.warning { border-color: var(--warning); }
+    .timeline-dot.warning i { color: var(--warning); }
+    .timeline-dot.danger { border-color: var(--danger); }
+    .timeline-dot.danger i { color: var(--danger); }
+    
+    .timeline-content {
+        padding: 12px 16px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+    }
+    .timeline-time {
+        font-size: 11px;
+        color: var(--text-muted);
+        margin-bottom: 4px;
+    }
+    
+    .details-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 20px;
+    }
+    
+    .detail-item {
+        padding: 16px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+    }
+    
+    .detail-label {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+    
+    .detail-value {
+        font-size: 14px;
+        color: var(--text-primary);
+        word-break: break-all;
+    }
+    
+    .license-key-display {
+        font-family: monospace;
+        font-size: 18px;
+        color: var(--accent);
+        background: var(--accent-subtle);
+        padding: 12px 16px;
+        border-radius: var(--radius-sm);
+        border: 1px solid rgba(99, 102, 241, 0.2);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+</style>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title"><i class="bi bi-key-fill me-2" style="color:var(--accent)"></i>License Details</h1>
+        <p class="page-subtitle">View and manage license configuration</p>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary js-copy" data-copy="@Model.LicenseKey">
+            <i class="bi bi-clipboard me-1"></i> Copy Key
+        </button>
+        <a class="btn btn-outline-secondary" href="/Dashboard">
+            <i class="bi bi-arrow-left me-1"></i> Back
+        </a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-4">
+                    <h5 class="card-title m-0">Primary Information</h5>
+                    <span class="badge @(Model.Status == "Activated" ? "bg-success" : Model.Status == "Expired" ? "bg-warning text-dark" : Model.Status == "Revoked" ? "bg-danger" : "bg-secondary")" style="font-size:12px; padding:6px 10px;">
+                        @Model.Status
+                    </span>
+                </div>
+                
+                <div class="mb-4">
+                    <div class="detail-label">License Key</div>
+                    <div class="license-key-display">
+                        <span>@Model.LicenseKey</span>
+                        <button class="btn btn-sm btn-outline-primary border-0 js-copy" data-copy="@Model.LicenseKey" title="Copy to clipboard">
+                            <i class="bi bi-clipboard"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="details-grid">
+                    <div class="detail-item">
+                        <div class="detail-label">Machine Hash</div>
+                        <div class="detail-value"><code>@(string.IsNullOrEmpty(Model.MachineHash) ? "Not bound" : Model.MachineHash)</code></div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Device Name</div>
+                        <div class="detail-value">@(string.IsNullOrEmpty(Model.DeviceName) ? "Unknown" : Model.DeviceName)</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Generated</div>
+                        <div class="detail-value">@(Model.ActivatedAt.HasValue ? "Completed" : "N/A")</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Activated At</div>
+                        <div class="detail-value">@(Model.ActivatedAt?.ToString("dd MMM yyyy HH:mm") ?? "Pending")</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Expiration Date</div>
+                        <div class="detail-value @(Model.IsExpired ? "text-danger fw-bold" : "")">
+                            @(Model.ExpiresAt.HasValue ? Model.ExpiresAt.Value.ToString("dd MMM yyyy HH:mm") : "Pending")
+                        </div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Last Validation</div>
+                        <div class="detail-value">@(Model.LastValidation?.ToString("dd MMM yyyy HH:mm") ?? "Never")</div>
+                    </div>
+                </div>
+                
+                @if (!string.IsNullOrEmpty(Model.Notes))
+                {
+                    <div class="mt-4">
+                        <div class="detail-label">Administrative Notes</div>
+                        <div class="p-3 rounded" style="background:var(--bg-elevated); border:1px solid var(--border-subtle)">
+                            @Model.Notes
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-lg-4">
+        <div class="card mb-4">
+            <div class="card-body">
+                <h5 class="card-title mb-3">Quick Actions</h5>
+                <div class="d-flex flex-column gap-2">
+                    <button class="btn btn-outline-warning js-action-extend" 
+                            data-license="@Model.LicenseKey" 
+                            data-expiration="@(Model.ExpiresAt.HasValue ? Model.ExpiresAt.Value.ToString("O") : string.Empty)"
+                            @(Model.ExpiresAt.HasValue ? "" : "disabled")>
+                        <i class="bi bi-clock-history me-2"></i> Extend License
+                    </button>
+                    <button class="btn btn-outline-danger js-action-revoke" data-license="@Model.LicenseKey">
+                        <i class="bi bi-slash-circle me-2"></i> Revoke License
+                    </button>
+                    <hr class="my-2" style="border-color:var(--border-subtle)" />
+                    <button class="btn btn-danger js-action-delete" data-license="@Model.LicenseKey">
+                        <i class="bi bi-trash3 me-2"></i> Delete Permanently
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title mb-3">Lifecycle Timeline</h5>
+                <div class="timeline">
+                    <div class="timeline-item">
+                        <div class="timeline-dot"><i class="bi bi-magic"></i></div>
+                        <div class="timeline-content">
+                            <div class="timeline-time">Pending</div>
+                            <div class="fw-medium">License Generated</div>
+                        </div>
+                    </div>
+                    
+                    @if (Model.ActivatedAt.HasValue)
+                    {
+                        <div class="timeline-item">
+                            <div class="timeline-dot success"><i class="bi bi-check-lg"></i></div>
+                            <div class="timeline-content">
+                                <div class="timeline-time">@Model.ActivatedAt.Value.ToString("dd MMM yyyy HH:mm")</div>
+                                <div class="fw-medium">License Activated</div>
+                                <div class="small text-muted mt-1">Device: @(Model.DeviceName ?? "Unknown")</div>
+                            </div>
+                        </div>
+                    }
+                    
+                    @if (Model.Status == "Revoked")
+                    {
+                        <div class="timeline-item">
+                            <div class="timeline-dot danger"><i class="bi bi-x-lg"></i></div>
+                            <div class="timeline-content">
+                                <div class="fw-medium text-danger">License Revoked</div>
+                            </div>
+                        </div>
+                    }
+                    
+                    @if (Model.IsExpired)
+                    {
+                        <div class="timeline-item">
+                            <div class="timeline-dot warning"><i class="bi bi-exclamation-triangle"></i></div>
+                            <div class="timeline-content">
+                                <div class="timeline-time">@Model.ExpiresAt?.ToString("dd MMM yyyy HH:mm")</div>
+                                <div class="fw-medium text-warning">License Expired</div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        document.querySelectorAll(".js-copy").forEach(button => {
+            button.addEventListener("click", async () => {
+                await navigator.clipboard.writeText(button.dataset.copy);
+                if(window.showToast) window.showToast("License key copied to clipboard", "success");
+            });
+        });
+        
+        // These hooks assume the modals exist in the global layout or we would redirect back to Dashboard
+        // Since modals are typically on the Dashboard index, we can redirect back with action params,
+        // but for simplicity we will just redirect to dashboard
+        document.querySelector(".js-action-extend")?.addEventListener("click", () => {
+            window.location.href = "/Dashboard";
+        });
+        document.querySelector(".js-action-revoke")?.addEventListener("click", () => {
+            window.location.href = "/Dashboard";
+        });
+        document.querySelector(".js-action-delete")?.addEventListener("click", () => {
+            window.location.href = "/Dashboard";
+        });
+    </script>
+}

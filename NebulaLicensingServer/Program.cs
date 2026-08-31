@@ -1,0 +1,147 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.CookiePolicy;
+using Microsoft.OpenApi;
+using NebulaLicensingServer.Domain.Entities;
+using NebulaLicensingServer.Extensions;
+using NebulaLicensingServer.Infrastructure.Seed;
+using NebulaLicensingServer.Middleware;
+using NebulaLicensingServer.Persistence;
+using NebulaLicensingServer.Services;
+using NebulaLicensingServer.Settings;
+using Serilog;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
+namespace NebulaLicensingServer;
+
+public class Program
+{
+    public static async Task Main(string[] args)
+    {
+        JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
+        JwtSecurityTokenHandler.DefaultOutboundClaimTypeMap.Clear();
+        var keysDir = Path.Combine(AppContext.BaseDirectory, "Keys");
+        Directory.CreateDirectory(keysDir);
+        var privateKeyPath = Path.Combine(keysDir, "private.pem");
+        var publicKeyPath = Path.Combine(keysDir, "public.pem");
+
+        if (!File.Exists(privateKeyPath) || !File.Exists(publicKeyPath))
+        {
+            using var rsa = RSA.Create(4096);
+            string privateKey = rsa.ExportRSAPrivateKeyPem();
+            string publicKey = rsa.ExportRSAPublicKeyPem();
+            File.WriteAllText(privateKeyPath, privateKey);
+            File.WriteAllText(publicKeyPath, publicKey);
+        }
+        Log.Logger = new LoggerConfiguration()
+            .ReadFrom.Configuration(new ConfigurationBuilder().AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", optional: true).Build())
+            .CreateLogger();
+        try
+        {
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Host.UseSerilog((context, services, configuration) => configuration.ReadFrom.Configuration(context.Configuration).ReadFrom.Services(services).Enrich.FromLogContext());
+
+            builder.Services.AddControllersWithViews();
+            builder.Services.AddEndpointsApiExplorer();
+            builder.Services.AddSwaggerGen(options =>
+            {
+                options.SwaggerDoc("v1", new OpenApiInfo
+                {
+                    Title = "Nebula Licensing API",
+                    Version = "v1"
+                });
+            });
+            builder.Services.AddAuthentication(options =>
+            {
+                options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+            })
+            .AddCookie(options =>
+            {
+                options.LoginPath = "/Login";
+                options.LogoutPath = "/Logout";
+                options.AccessDeniedPath = "/Login";
+                options.Cookie.Name = "__Host-NebulaDashboard";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Strict;
+                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                options.Cookie.Path = "/";
+                options.ExpireTimeSpan = TimeSpan.FromHours(8);
+                options.SlidingExpiration = true;
+                options.Events = new CookieAuthenticationEvents
+                {
+                    OnRedirectToLogin = context =>
+                    {
+                        if (context.Request.Path.StartsWithSegments("/api"))
+                        {
+                            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                            return Task.CompletedTask;
+                        }
+
+                        context.Response.Redirect(context.RedirectUri);
+                        return Task.CompletedTask;
+                    }
+                };
+            });
+            builder.Services.AddAntiforgery(options =>
+            {
+                options.HeaderName = "X-CSRF-TOKEN";
+            });
+            builder.Services.AddSecurityFoundation(builder.Configuration);
+            builder.Services.AddAuthenticationFoundation(builder.Configuration);
+            builder.Services.AddProductionServices();
+            builder.Services.Configure<LicenseSigningOptions>(
+            builder.Configuration.GetSection(LicenseSigningOptions.SectionName));
+
+            builder.Services.AddSingleton<LicenseSigningService>();
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                options.ListenLocalhost(5244);
+
+                options.ListenLocalhost(7087, listen =>
+                {
+                    listen.UseHttps();
+                });
+            });
+            var app = builder.Build();
+            await DatabaseSeeder.SeedAsync(app.Services, app.Configuration, app.Environment);
+            app.UseSerilogRequestLogging();
+            app.UseMiddleware<RequestLoggingMiddleware>();
+            app.UseHttpsRedirection();
+            app.UseHsts();
+            app.Use(async (context, next) =>
+            {
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
+                context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; font-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+                await next();
+            });
+            app.UseCookiePolicy(new CookiePolicyOptions
+            {
+                Secure = CookieSecurePolicy.Always,
+                HttpOnly = HttpOnlyPolicy.Always,
+                MinimumSameSitePolicy = SameSiteMode.Strict
+            });
+            app.UseRouting();
+
+            // Swagger middleware
+            app.UseSwagger();
+            app.UseSwaggerUI(c =>
+            {
+                c.SwaggerEndpoint("/swagger/v1/swagger.json", "Nebula Licensing API v1");
+                c.RoutePrefix = "swagger"; // serve at /swagger
+            });
+            app.UseAuthentication();
+            app.UseAuthorization();
+            app.MapControllers();
+            app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Dashboard}/{action=Index}/{id?}");
+            app.Run();
+        }
+        finally
+        {
+            Log.CloseAndFlush();
+        }
+    }
+}
