@@ -12,6 +12,8 @@ public sealed class ClientValidationResponse
 
     public string Message { get; init; } = string.Empty;
 
+    public string MachineName { get; init; } = string.Empty;
+
     // =========================================
     // Signature
     // =========================================

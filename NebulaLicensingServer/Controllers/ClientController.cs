@@ -58,7 +58,8 @@ public sealed class ClientController(
         {
             Success = true,
             Status = result.Value.Status.ToString(),
-            ExpiresAt = result.Value.ExpiresAt.GetValueOrDefault(),
+            Message = "License activated.",
+            ExpiresAt = AsUtc(result.Value.ExpiresAt.GetValueOrDefault()),
             LicenseKey = result.Value.LicenseKey,
             MachineName = result.Value.DeviceName ?? string.Empty,
 
@@ -103,14 +104,17 @@ public sealed class ClientController(
                 : StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<ClientValidationResponse>.Fail(source.Error ?? "Unexpected server error.", source.ErrorCode));
         }
 
+        var expiresAtUtc = AsUtc(source.Value.ExpiresAt.GetValueOrDefault());
+        var deviceName = source.Value.DeviceName ?? string.Empty;
+
         // تم تنظيف الكود المكرر ونقل التوقيع هنا بعد التأكد من أن source.Value ليست Null
         var signature = licenseSigningService.Sign(
             source.Value.LicenseKey,
             source.Value.MachineHash ?? string.Empty,
-            source.Value.DeviceName ?? string.Empty,
+            deviceName,
             request.NebulaVersion,
             request.ServerId,
-            source.Value.ExpiresAt.GetValueOrDefault(),
+            expiresAtUtc,
             true);
 
         await auditLogService.LogAsync("Validation", null, request.LicenseKey, "Success", cancellationToken: cancellationToken);
@@ -119,11 +123,12 @@ public sealed class ClientController(
         {
             IsValid = true,
             Status = source.Value.Status.ToString(),
-            ExpiresAt = source.Value.ExpiresAt.GetValueOrDefault(),
+            ExpiresAt = expiresAtUtc,
             DaysRemaining = source.Value.ExpiresAt.HasValue
-                ? Math.Max(0, (source.Value.ExpiresAt.Value - DateTime.UtcNow).Days)
+                ? Math.Max(0, (expiresAtUtc - DateTime.UtcNow).Days)
                 : 0,
             Message = "License is valid.",
+            MachineName = deviceName,
 
             Signature = signature.Signature,
             SignatureAlgorithm = signature.SignatureAlgorithm,
@@ -164,13 +169,12 @@ public sealed class ClientController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult GetPublicKey()
     {
-        var publicKeyPath = Path.Combine(AppContext.BaseDirectory, "Keys", "public.pem");
-        if (!System.IO.File.Exists(publicKeyPath))
+        var publicKey = licenseSigningService.GetPublicKeyPem();
+        if (string.IsNullOrWhiteSpace(publicKey))
         {
             return NotFound("Public key not found.");
         }
 
-        var publicKey = System.IO.File.ReadAllText(publicKeyPath);
         return Content(publicKey, "text/plain");
     }
 
@@ -186,9 +190,10 @@ public sealed class ClientController(
         {
             Success = false,
             Status = MapClientStatus(result.Error),
-            ExpiresAt = source.Value?.ExpiresAt ?? default,
+            Message = message,
+            ExpiresAt = source.Value?.ExpiresAt is { } exp ? AsUtc(exp) : default,
             LicenseKey = source.Value?.LicenseKey ?? licenseKey,
-            MachineName = null
+            MachineName = source.Value?.DeviceName ?? string.Empty
         };
 
         return CreateFailureResult(result.ErrorCode == ErrorCodes.LicenseNotFound ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict, message, result.ErrorCode, data);
@@ -201,17 +206,20 @@ public sealed class ClientController(
     {
         var message = result.Value?.Message ?? result.Error ?? "Validation failed.";
         var source = await licenseService.GetLicenseByKeyAsync(licenseKey, cancellationToken);
+        var isNotFound = result.ErrorCode == ErrorCodes.LicenseNotFound || source.ErrorCode == ErrorCodes.LicenseNotFound;
+        var errorCode = result.ErrorCode ?? (isNotFound ? ErrorCodes.LicenseNotFound : ErrorCodes.LicenseConflict);
 
         var data = new ClientValidationResponse
         {
             IsValid = false,
             Status = MapClientStatus(message),
-            ExpiresAt = source.Value?.ExpiresAt ?? default,
-            DaysRemaining = source.Value?.ExpiresAt is null ? 0 : Math.Max(0, (source.Value.ExpiresAt.Value - DateTime.UtcNow).Days),
-            Message = message
+            ExpiresAt = source.Value?.ExpiresAt is { } exp ? AsUtc(exp) : default,
+            DaysRemaining = source.Value?.ExpiresAt is null ? 0 : Math.Max(0, (AsUtc(source.Value.ExpiresAt.Value) - DateTime.UtcNow).Days),
+            Message = message,
+            MachineName = source.Value?.DeviceName ?? string.Empty
         };
 
-        return CreateFailureResult(result.ErrorCode == ErrorCodes.LicenseNotFound ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict, message, result.ErrorCode, data);
+        return CreateFailureResult(isNotFound ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict, message, errorCode, data);
     }
 
     private async Task<ActionResult<ApiResponse<ClientHeartbeatResponse>>> ToHeartbeatFailureResultAsync(
@@ -229,6 +237,13 @@ public sealed class ClientController(
         return CreateFailureResult(result.ErrorCode == ErrorCodes.LicenseNotFound ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict, message, result.ErrorCode, data);
     }
 
+    private static DateTime AsUtc(DateTime value) =>
+        value.Kind == DateTimeKind.Utc
+            ? value
+            : value.Kind == DateTimeKind.Local
+                ? value.ToUniversalTime()
+                : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
     private static ObjectResult CreateFailureResult<T>(int statusCode, string message, string? errorCode, T data) =>
         new(new
         {
@@ -243,12 +258,15 @@ public sealed class ClientController(
         };
 
     private static string MapClientStatus(string? message) =>
+        message?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true ? "NotFound" :
+        message?.Contains("not been activated", StringComparison.OrdinalIgnoreCase) == true ? "NotActivated" :
         message?.Contains("revoked", StringComparison.OrdinalIgnoreCase) == true ? "Revoked" :
         message?.Contains("expired", StringComparison.OrdinalIgnoreCase) == true ? "Expired" :
         message?.Contains("machine", StringComparison.OrdinalIgnoreCase) == true ? "MachineMismatch" :
         "ValidationFailed";
 
     private static string MapHeartbeatStatus(string? message) =>
+        message?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true ? "NotFound" :
         message?.Contains("revoked", StringComparison.OrdinalIgnoreCase) == true ? "Revoked" :
         message?.Contains("expired", StringComparison.OrdinalIgnoreCase) == true ? "Expired" :
         message?.Contains("machine", StringComparison.OrdinalIgnoreCase) == true ? "MachineMismatch" :

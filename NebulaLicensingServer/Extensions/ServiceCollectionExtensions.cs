@@ -1,6 +1,9 @@
 using FluentValidation;
 using FluentValidation.AspNetCore;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using NebulaLicensingServer.Common;
+using NebulaLicensingServer.Constants;
 using NebulaLicensingServer.Interfaces;
 using NebulaLicensingServer.Persistence;
 using NebulaLicensingServer.Persistence.Repositories;
@@ -36,6 +39,26 @@ public static class ServiceCollectionExtensions
         services.AddHttpContextAccessor();
         services.AddFluentValidationAutoValidation();
         services.AddValidatorsFromAssemblyContaining<Program>();
+        services.Configure<ApiBehaviorOptions>(options =>
+        {
+            options.InvalidModelStateResponseFactory = context =>
+            {
+                var errors = context.ModelState
+                    .Where(entry => entry.Value?.Errors.Count > 0)
+                    .SelectMany(entry => entry.Value!.Errors.Select(error =>
+                        string.IsNullOrWhiteSpace(error.ErrorMessage)
+                            ? $"{entry.Key} is invalid."
+                            : error.ErrorMessage))
+                    .ToArray();
+
+                var detail = errors.Length == 0
+                    ? "Validation failed."
+                    : string.Join(" ", errors);
+
+                return new BadRequestObjectResult(
+                    ApiResponse<object>.Fail(detail, ErrorCodes.ValidationFailed));
+            };
+        });
 
         return services;
     }

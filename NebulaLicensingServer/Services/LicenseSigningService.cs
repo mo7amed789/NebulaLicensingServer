@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
 using NebulaLicensingServer.Settings;
@@ -25,36 +26,20 @@ public sealed class LicenseSigningService
         bool activated)
     {
         var signedAt = DateTime.UtcNow;
-
         var graceUntil = signedAt.AddDays(_options.OfflineGraceDays);
 
-        // 1. هنا يتم تجميع البيانات لتكوين الـ Payload
         var payload = string.Join("|",
             licenseKey,
             machineHash,
             deviceName,
             nebulaVersion,
             serverId,
-            expiresAt.ToUniversalTime().ToString("O"),
-            signedAt.ToUniversalTime().ToString("O"),
-            graceUntil.ToUniversalTime().ToString("O"),
-            activated);
+            FormatUtc(expiresAt),
+            FormatUtc(signedAt),
+            FormatUtc(graceUntil),
+            activated.ToString());
 
-        // =========================================================
-        // 2. كود التشخيص الذي طلبته (تمت إضافته هنا)
-        // =========================================================
-        Console.WriteLine("========== SIGN PAYLOAD ==========");
-        Console.WriteLine(payload);
-        Console.WriteLine("==================================");
-        // =========================================================
-
-        using var rsa = RSA.Create();
-
-        var pem = File.ReadAllText(
-            Path.Combine(AppContext.BaseDirectory, "Keys", "private.pem"));
-
-        rsa.ImportFromPem(pem);
-
+        using var rsa = LoadPrivateKey();
         var signature = rsa.SignData(
             Encoding.UTF8.GetBytes(payload),
             HashAlgorithmName.SHA256,
@@ -67,6 +52,55 @@ public sealed class LicenseSigningService
             SignedAtUtc = signedAt,
             OfflineGraceUntilUtc = graceUntil
         };
+    }
+
+    public string? GetPublicKeyPem()
+    {
+        var publicKeyPath = Path.Combine(AppContext.BaseDirectory, "Keys", "public.pem");
+        if (File.Exists(publicKeyPath))
+        {
+            return File.ReadAllText(publicKeyPath).Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(_options.PrivateKeyPem))
+        {
+            using var rsa = RSA.Create();
+            rsa.ImportFromPem(_options.PrivateKeyPem);
+            return rsa.ExportRSAPublicKeyPem().Trim();
+        }
+
+        return null;
+    }
+
+    private RSA LoadPrivateKey()
+    {
+        var pem = !string.IsNullOrWhiteSpace(_options.PrivateKeyPem)
+            ? _options.PrivateKeyPem
+            : File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Keys", "private.pem"));
+
+        var rsa = RSA.Create();
+        try
+        {
+            rsa.ImportFromPem(pem);
+            return rsa;
+        }
+        catch
+        {
+            rsa.Dispose();
+            throw;
+        }
+    }
+
+    private static string FormatUtc(DateTime value)
+    {
+        var utc = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+
+        return utc.ToString("O", CultureInfo.InvariantCulture);
     }
 }
 
