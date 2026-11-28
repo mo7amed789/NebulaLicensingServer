@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using NebulaLicensingServer.Domain.Entities;
 using NebulaLicensingServer.Persistence;
@@ -17,16 +18,9 @@ public static class DatabaseSeeder
         if (!await context.Admins.AnyAsync())
         {
             var initialPassword = configuration["Admin:InitialPassword"];
-            if (string.IsNullOrWhiteSpace(initialPassword))
+            if (string.IsNullOrWhiteSpace(initialPassword) || initialPassword.Length < 16 || Encoding.UTF8.GetByteCount(initialPassword) > 72)
             {
-                if (environment.IsDevelopment())
-                {
-                    initialPassword = "admin123";
-                }
-                else
-                {
-                    throw new InvalidOperationException("Missing Admin:InitialPassword configuration.");
-                }
+                throw new InvalidOperationException("Set Admin:InitialPassword to at least 16 characters and at most 72 UTF-8 bytes for the first startup.");
             }
 
             context.Admins.Add(new Admin

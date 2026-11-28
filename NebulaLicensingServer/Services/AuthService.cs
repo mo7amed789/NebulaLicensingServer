@@ -30,6 +30,11 @@ public sealed class AuthService(
 
     public async Task<Result<LoginResponse>> AuthenticateAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(request.Username) || request.Username.Length > 256
+            || string.IsNullOrEmpty(request.Password) || Encoding.UTF8.GetByteCount(request.Password) > 72)
+        {
+            return Result<LoginResponse>.Failure(ErrorCodes.AuthInvalidCredentials, "Invalid credentials.");
+        }
         var admin = await _context.Admins.SingleOrDefaultAsync(x => x.Username == request.Username, cancellationToken);
         if (admin is null)
         {
@@ -83,24 +88,36 @@ public sealed class AuthService(
         }
 
         var admin = await _context.Admins.SingleOrDefaultAsync(x => x.Id == adminId, cancellationToken);
-        if (admin is null || !IsRefreshTokenValid(admin, request.RefreshToken))
+        if (admin is null || admin.IsDisabled
+            || !string.Equals(principal.FindFirstValue(AdminSession.StampClaim), AdminSession.Stamp(admin), StringComparison.Ordinal)
+            || !string.Equals(principal.FindFirstValue(Claims.Role), admin.Role, StringComparison.Ordinal)
+            || !IsRefreshTokenValid(admin, request.RefreshToken))
         {
             return Result<RefreshTokenResponse>.Failure(ErrorCodes.AuthInvalidTokenPair, "Invalid token pair.");
         }
 
-        var accessToken = _jwtService.GenerateAccessToken(principal);
+        var accessToken = _jwtService.GenerateAccessToken(CreatePrincipal(admin));
         var newRefreshToken = _jwtService.GenerateRefreshToken();
-        admin.RefreshTokenHash = HashRefreshToken(newRefreshToken);
-        admin.RefreshTokenExpiresAt = DateTime.UtcNow.AddDays(_settings.RefreshTokenExpirationDays);
-        admin.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync(cancellationToken);
+        var newHash = HashRefreshToken(newRefreshToken);
+        var now = DateTime.UtcNow;
+        var expiresAt = now.AddDays(_settings.RefreshTokenExpirationDays);
+        var updated = await _context.Admins
+            .Where(a => a.Id == adminId && !a.IsDisabled && a.PasswordHash == admin.PasswordHash
+                && a.Role == admin.Role && a.RefreshTokenHash == admin.RefreshTokenHash
+                && a.RefreshTokenExpiresAt > now)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(a => a.RefreshTokenHash, newHash)
+                .SetProperty(a => a.RefreshTokenExpiresAt, (DateTime?)expiresAt)
+                .SetProperty(a => a.UpdatedAt, now), cancellationToken);
+        if (updated != 1)
+            return Result<RefreshTokenResponse>.Failure(ErrorCodes.AuthInvalidTokenPair, "Invalid token pair.");
 
         var response = new RefreshTokenResponse
         {
             AccessToken = accessToken,
             RefreshToken = newRefreshToken,
-            AccessTokenExpiresAt = DateTime.UtcNow.AddMinutes(_settings.AccessTokenExpirationMinutes),
-            RefreshTokenExpiresAt = admin.RefreshTokenExpiresAt.Value
+            AccessTokenExpiresAt = now.AddMinutes(_settings.AccessTokenExpirationMinutes),
+            RefreshTokenExpiresAt = expiresAt
         };
 
         return Result<RefreshTokenResponse>.Success(response);
@@ -113,6 +130,7 @@ public sealed class AuthService(
             new(Claims.Subject, admin.Id.ToString()),
             new(Claims.Name, admin.Username),
             new(Claims.Role, admin.Role),
+            new(AdminSession.StampClaim, AdminSession.Stamp(admin)),
             new(Claims.JwtId, Guid.NewGuid().ToString())
         };
 

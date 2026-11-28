@@ -34,7 +34,7 @@ public sealed class JwtService(IOptions<JwtSettings> options) : IJwtService
     {
         try
         {
-            var handler = new JwtSecurityTokenHandler();
+            var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
             var principal = handler.ValidateToken(token, GetTokenValidationParameters(validateLifetime: false), out var securityToken);
 
             return securityToken is JwtSecurityToken jwtSecurityToken &&
@@ -86,6 +86,7 @@ public sealed class JwtService(IOptions<JwtSettings> options) : IJwtService
         ValidAudience = _settings.Audience,
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.SecretKey)),
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
         ValidateLifetime = validateLifetime,
         ClockSkew = TimeSpan.Zero,
         NameClaimType = ClaimTypes.Name,
