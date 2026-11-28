@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.CookiePolicy;
 using Microsoft.OpenApi;
-using NebulaLicensingServer.Domain.Entities;
 using NebulaLicensingServer.Extensions;
 using NebulaLicensingServer.Infrastructure.Seed;
 using NebulaLicensingServer.Middleware;
@@ -10,7 +12,6 @@ using NebulaLicensingServer.Services;
 using NebulaLicensingServer.Settings;
 using Serilog;
 using System.IdentityModel.Tokens.Jwt;
-using System.Security.Cryptography;
 namespace NebulaLicensingServer;
 
 public class Program
@@ -19,19 +20,6 @@ public class Program
     {
         JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
         JwtSecurityTokenHandler.DefaultOutboundClaimTypeMap.Clear();
-        var keysDir = Path.Combine(AppContext.BaseDirectory, "Keys");
-        Directory.CreateDirectory(keysDir);
-        var privateKeyPath = Path.Combine(keysDir, "private.pem");
-        var publicKeyPath = Path.Combine(keysDir, "public.pem");
-
-        if (!File.Exists(privateKeyPath) || !File.Exists(publicKeyPath))
-        {
-            using var rsa = RSA.Create(4096);
-            string privateKey = rsa.ExportRSAPrivateKeyPem();
-            string publicKey = rsa.ExportRSAPublicKeyPem();
-            File.WriteAllText(privateKeyPath, privateKey);
-            File.WriteAllText(publicKeyPath, publicKey);
-        }
         Log.Logger = new LoggerConfiguration()
             .ReadFrom.Configuration(new ConfigurationBuilder().AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", optional: true).Build())
             .CreateLogger();
@@ -41,6 +29,18 @@ public class Program
             builder.Host.UseSerilog((context, services, configuration) => configuration.ReadFrom.Configuration(context.Configuration).ReadFrom.Services(services).Enrich.FromLogContext());
 
             builder.Services.AddControllersWithViews();
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                options.AddPolicy("administrator-auth", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 12,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+            });
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen(options =>
             {
@@ -65,9 +65,18 @@ public class Program
                 options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 options.Cookie.Path = "/";
                 options.ExpireTimeSpan = TimeSpan.FromHours(8);
-                options.SlidingExpiration = true;
+                options.SlidingExpiration = false;
                 options.Events = new CookieAuthenticationEvents
                 {
+                    OnValidatePrincipal = async context =>
+                    {
+                        context.Response.Headers.CacheControl = "no-store";
+                        if (!await AdminSession.IsCurrentAsync(context.HttpContext, context.Principal, ClaimTypes.NameIdentifier, true))
+                        {
+                            context.RejectPrincipal();
+                            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                        }
+                    },
                     OnRedirectToLogin = context =>
                     {
                         if (context.Request.Path.StartsWithSegments("/api"))
@@ -102,11 +111,13 @@ public class Program
                 });
             });
             var app = builder.Build();
+            app.Services.GetRequiredService<LicenseSigningService>().ValidateConfiguredKey();
             await DatabaseSeeder.SeedAsync(app.Services, app.Configuration, app.Environment);
             app.UseSerilogRequestLogging();
             app.UseMiddleware<RequestLoggingMiddleware>();
             app.UseHttpsRedirection();
-            app.UseHsts();
+            if (!app.Environment.IsDevelopment())
+                app.UseHsts();
             app.Use(async (context, next) =>
             {
                 context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -124,13 +135,16 @@ public class Program
             });
             app.UseRouting();
 
-            // Swagger middleware
-            app.UseSwagger();
-            app.UseSwaggerUI(c =>
+            app.UseRateLimiter();
+            if (app.Environment.IsDevelopment())
             {
-                c.SwaggerEndpoint("/swagger/v1/swagger.json", "Nebula Licensing API v1");
-                c.RoutePrefix = "swagger"; // serve at /swagger
-            });
+                app.UseSwagger();
+                app.UseSwaggerUI(c =>
+                {
+                    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Nebula Licensing API v1");
+                    c.RoutePrefix = "swagger";
+                });
+            }
             app.UseAuthentication();
             app.UseAuthorization();
             app.MapControllers();

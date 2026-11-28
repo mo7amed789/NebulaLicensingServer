@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
@@ -56,20 +56,18 @@ public sealed class LicenseSigningService
 
     public string? GetPublicKeyPem()
     {
-        var publicKeyPath = Path.Combine(AppContext.BaseDirectory, "Keys", "public.pem");
-        if (File.Exists(publicKeyPath))
-        {
-            return File.ReadAllText(publicKeyPath).Trim();
-        }
+        using var rsa = LoadPrivateKey();
+        return rsa.ExportRSAPublicKeyPem().Trim();
+    }
 
-        if (!string.IsNullOrWhiteSpace(_options.PrivateKeyPem))
-        {
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(_options.PrivateKeyPem);
-            return rsa.ExportRSAPublicKeyPem().Trim();
-        }
+    public void ValidateConfiguredKey()
+    {
+        using var rsa = LoadPrivateKey();
+        if (rsa.KeySize < 3072)
+            throw new InvalidOperationException("Configure an RSA license signing key of at least 3072 bits.");
 
-        return null;
+        // ImportFromPem also accepts public-only PEMs. Verify that we can sign.
+        _ = rsa.SignData(Array.Empty<byte>(), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
     }
 
     private RSA LoadPrivateKey()

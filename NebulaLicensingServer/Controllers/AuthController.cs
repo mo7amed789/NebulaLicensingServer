@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using NebulaLicensingServer.Common;
 using NebulaLicensingServer.Constants;
 using NebulaLicensingServer.DTOs.Requests;
@@ -9,6 +10,9 @@ namespace NebulaLicensingServer.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[EnableRateLimiting("administrator-auth")]
+[RequestSizeLimit(16384)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Produces("application/json")]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {

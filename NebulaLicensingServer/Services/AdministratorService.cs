@@ -47,6 +47,8 @@ public sealed class AdministratorService(ApplicationDbContext context, IAuditLog
         var admin = await _context.Admins.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (admin is null) return Result<AdministratorResponse>.Failure("ADM-404", "Administrator not found.");
         admin.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+        admin.RefreshTokenHash = null;
+        admin.RefreshTokenExpiresAt = null;
         admin.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
         await _auditLogService.LogAsync("Administrator Password Reset", CurrentUser(), admin.Username, "Success", CurrentIp(), cancellationToken: cancellationToken);
@@ -58,6 +60,8 @@ public sealed class AdministratorService(ApplicationDbContext context, IAuditLog
         var admin = await _context.Admins.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (admin is null) return Result<AdministratorResponse>.Failure("ADM-404", "Administrator not found.");
         admin.IsDisabled = isDisabled;
+        admin.RefreshTokenHash = null;
+        admin.RefreshTokenExpiresAt = null;
         admin.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
         await _auditLogService.LogAsync(isDisabled ? "Administrator Disabled" : "Administrator Enabled", CurrentUser(), admin.Username, "Success", CurrentIp(), cancellationToken: cancellationToken);
@@ -69,6 +73,8 @@ public sealed class AdministratorService(ApplicationDbContext context, IAuditLog
         var admin = await _context.Admins.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (admin is null) return Result<AdministratorResponse>.Failure("ADM-404", "Administrator not found.");
         admin.Role = role;
+        admin.RefreshTokenHash = null;
+        admin.RefreshTokenExpiresAt = null;
         admin.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
         await _auditLogService.LogAsync("Administrator Role Changed", CurrentUser(), admin.Username, "Success", CurrentIp(), role, cancellationToken);
