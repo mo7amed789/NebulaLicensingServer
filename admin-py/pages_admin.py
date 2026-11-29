@@ -2,18 +2,16 @@
 """Admin pages for NebulaLicensingServer."""
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
+    QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
     QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 import api
 import theme
-from components import SegmentedTabs
 from widgets import Badge, Card, LicensePillDelegate, StatCard, Switch, row
 
 STATUS_FILTERS = [("All statuses", None), ("Generated", 0), ("Activated", 1),
@@ -303,8 +301,12 @@ class LicensesPage(Page):
         item = self.selected()
         if not item:
             return
-        days = self.extend_days.currentData()
-        target = datetime.now(timezone.utc) + timedelta(days=int(days))
+        days = int(self.extend_days.currentData())
+        # Extend from the current expiry when it is still in the future,
+        # otherwise from now: computing from "now" alone could shorten a licence.
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        current = _parse(item.get("expiresAt")) or now
+        target = max(current, now) + timedelta(days=days)
         try:
             self.api.extend(item.get("licenseKey"), target.isoformat())
             self.notify.emit(f"Extended {item.get('licenseKey')} to {target.date()}.", "success")
@@ -386,6 +388,10 @@ class GeneratePage(Page):
         self.finish()
 
     def _generate(self) -> None:
+        if not any((self.months.value(), self.days.value(),
+                    self.hours.value(), self.minutes.value())):
+            self.badge.set_status("Choose a validity above zero", "warning")
+            return
         try:
             data = self.api.generate(self.months.value(), self.days.value(),
                                      self.hours.value(), self.minutes.value(),

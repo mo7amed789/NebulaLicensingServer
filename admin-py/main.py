@@ -6,7 +6,6 @@ Signs in against NebulaLicensingServer over HTTP (JWT) and manages licence keys.
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 
