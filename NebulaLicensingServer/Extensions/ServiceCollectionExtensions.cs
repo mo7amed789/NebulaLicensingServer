@@ -17,7 +17,20 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddSecurityFoundation(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDbContext<ApplicationDbContext>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
+        {
+            // SQL Server is the production provider. A SQLite connection string
+            // ("Data Source=...") lets the server run on a workstation without
+            // SQL Server or LocalDB installed.
+            var connection = configuration.GetConnectionString("DefaultConnection") ?? string.Empty;
+            if (connection.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
+            {
+                options.UseSqlite(connection);
+            }
+            else
+            {
+                options.UseSqlServer(connection);
+            }
+        });
 
         services.AddOptions<JwtSettings>()
             .Bind(configuration.GetSection(JwtSettings.SectionName))

@@ -115,7 +115,13 @@ public class Program
             await DatabaseSeeder.SeedAsync(app.Services, app.Configuration, app.Environment);
             app.UseSerilogRequestLogging();
             app.UseMiddleware<RequestLoggingMiddleware>();
-            app.UseHttpsRedirection();
+            // Local development runs the API on plain HTTP (localhost:5244); the
+            // redirect would otherwise force clients onto the untrusted dev
+            // certificate and break activation.
+            if (!app.Environment.IsDevelopment())
+            {
+                app.UseHttpsRedirection();
+            }
             if (!app.Environment.IsDevelopment())
                 app.UseHsts();
             app.Use(async (context, next) =>

@@ -13,7 +13,16 @@ public static class DatabaseSeeder
 
         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
-        await context.Database.MigrateAsync();
+        // Migrations are authored for SQL Server; a SQLite database is created
+        // from the model directly.
+        if (context.Database.IsSqlite())
+        {
+            await context.Database.EnsureCreatedAsync();
+        }
+        else
+        {
+            await context.Database.MigrateAsync();
+        }
 
         if (!await context.Admins.AnyAsync())
         {
