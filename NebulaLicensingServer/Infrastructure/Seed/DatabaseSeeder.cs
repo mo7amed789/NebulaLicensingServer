@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Microsoft.EntityFrameworkCore;
 using NebulaLicensingServer.Domain.Entities;
 using NebulaLicensingServer.Persistence;
@@ -41,7 +41,22 @@ public static class DatabaseSeeder
                 UpdatedAt = DateTime.UtcNow
             });
 
-            await context.SaveChangesAsync();
+            try
+            {
+                await context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Another process created the account between the check above and
+                // the insert (first run from two starts). If the row is there now,
+                // that is exactly the state this method is supposed to leave
+                // behind; anything else is a real failure and must surface.
+                context.ChangeTracker.Clear();
+                if (!await context.Admins.AnyAsync(a => a.Username == "admin"))
+                {
+                    throw;
+                }
+            }
         }
     }
 }

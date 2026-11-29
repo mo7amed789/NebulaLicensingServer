@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authentication;
+﻿using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -12,6 +12,7 @@ using NebulaLicensingServer.Services;
 using NebulaLicensingServer.Settings;
 using Serilog;
 using System.IdentityModel.Tokens.Jwt;
+using System.Threading;
 namespace NebulaLicensingServer;
 
 public class Program
@@ -23,6 +24,22 @@ public class Program
         Log.Logger = new LoggerConfiguration()
             .ReadFrom.Configuration(new ConfigurationBuilder().AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", optional: true).Build())
             .CreateLogger();
+
+        // One instance per user session. Two servers starting together raced on
+        // the first-run seed (UNIQUE constraint on Admins.Username) and the
+        // second one crashed instead of stepping aside; the installed copy can
+        // also be launched twice by the autostart entry and a shortcut click.
+        using var singleInstance = new Mutex(
+            initiallyOwned: true,
+            name: "NebulaLicensingServer.SingleInstance",
+            createdNew: out var isFirstInstance);
+        if (!isFirstInstance)
+        {
+            Log.Warning("NebulaLicensingServer is already running in this session; exiting.");
+            Log.CloseAndFlush();
+            return;
+        }
+
         try
         {
             var builder = WebApplication.CreateBuilder(args);
