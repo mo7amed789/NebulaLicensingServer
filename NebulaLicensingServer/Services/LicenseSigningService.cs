@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
@@ -70,11 +70,42 @@ public sealed class LicenseSigningService
         _ = rsa.SignData(Array.Empty<byte>(), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
     }
 
+    private static readonly object KeyFileLock = new();
+
+    /// <summary>
+    /// Reads Keys/private.pem, creating it on first use so a fresh installation
+    /// can issue licences without a manual key-generation step. The file is only
+    /// ever created when LicenseSigning:PrivateKeyPem is not configured, and an
+    /// existing key is never replaced (that would invalidate issued licences).
+    /// </summary>
+    private static string ReadOrCreateKeyFile()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Keys", "private.pem");
+        if (File.Exists(path))
+        {
+            return File.ReadAllText(path);
+        }
+
+        lock (KeyFileLock)
+        {
+            if (File.Exists(path))
+            {
+                return File.ReadAllText(path);
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var rsa = RSA.Create(3072);   // the service validates >= 3072 bits
+            var pem = rsa.ExportRSAPrivateKeyPem();
+            File.WriteAllText(path, pem, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return pem;
+        }
+    }
+
     private RSA LoadPrivateKey()
     {
         var pem = !string.IsNullOrWhiteSpace(_options.PrivateKeyPem)
             ? _options.PrivateKeyPem
-            : File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Keys", "private.pem"));
+            : ReadOrCreateKeyFile();
 
         var rsa = RSA.Create();
         try
