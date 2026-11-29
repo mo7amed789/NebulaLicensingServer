@@ -147,8 +147,16 @@ namespace NebulaLicensingServer.Migrations
 
                     b.Property<string>("LicenseKey")
                         .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("LicenseKeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("LicenseKeyPrefix")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("MachineHash")
                         .HasMaxLength(100)
@@ -166,8 +174,9 @@ namespace NebulaLicensingServer.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("LicenseKey")
-                        .IsUnique();
+                    b.HasIndex("LicenseKeyHash")
+                        .IsUnique()
+                        .HasFilter("[LicenseKeyHash] IS NOT NULL");
 
                     b.HasIndex("Status");
 

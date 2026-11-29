@@ -10,6 +10,7 @@ using NebulaLicensingServer.DTOs.Licenses.Requests;
 using NebulaLicensingServer.DTOs.Licenses.Responses;
 using NebulaLicensingServer.Interfaces;
 using NebulaLicensingServer.Persistence;
+using NebulaLicensingServer.Persistence.Configurations;
 
 namespace NebulaLicensingServer.Services;
 
@@ -40,6 +41,8 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
         {
             Id = Guid.NewGuid(),
             LicenseKey = licenseKey,
+            LicenseKeyHash = LicenseKeyCrypto.Hash(licenseKey),
+            LicenseKeyPrefix = LicenseKeyCrypto.Prefix(licenseKey),
             Status = LicenseStatus.Generated,
             CreatedAt = now,
             ExpiresAt = expiresAt,
@@ -48,7 +51,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
 
         _context.Licenses.Add(license);
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync("License Generated", CurrentUser(), license.LicenseKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+        await _auditLogService.LogAsync("License Generated", CurrentUser(), LicenseKeyCrypto.Mask(license.LicenseKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
 
         return Result<LicenseResponse>.Success(ToResponse(license));
     }
@@ -59,7 +62,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
         var normalizedHash = request.MachineHash?.Trim() ?? string.Empty;
         var normalizedDeviceName = request.DeviceName?.Trim() ?? string.Empty;
 
-        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
         if (license is null)
         {
             return Result<LicenseResponse>.Failure(ErrorCodes.LicenseNotFound, "License not found.");
@@ -87,7 +90,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
             license.Status = LicenseStatus.Activated;
             // ملاحظة: مبنعملش تعديل على ExpiresAt هنا - العدّ بدأ من وقت الإنشاء ومستمر بدون تغيير
             await _context.SaveChangesAsync(cancellationToken);
-            await _auditLogService.LogAsync("License Activated", CurrentUser(), license.LicenseKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+            await _auditLogService.LogAsync("License Activated", CurrentUser(), LicenseKeyCrypto.Mask(license.LicenseKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
             return Result<LicenseResponse>.Success(ToResponse(license));
         }
 
@@ -124,7 +127,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
         var normalizedKey = request.LicenseKey.Trim();
         var normalizedHash = request.MachineHash.Trim();
 
-        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
         if (license is null)
         {
             return Result<LicenseValidationResponse>.Success(new LicenseValidationResponse
@@ -175,7 +178,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
         license.LastValidation = DateTime.UtcNow;
         license.LastSeen = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync("License Validated", CurrentUser(), license.LicenseKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+        await _auditLogService.LogAsync("License Validated", CurrentUser(), LicenseKeyCrypto.Mask(license.LicenseKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
 
         return Result<LicenseValidationResponse>.Success(new LicenseValidationResponse
         {
@@ -187,7 +190,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
     public async Task<Result<LicenseResponse>> ExtendLicenseAsync(ExtendLicenseRequest request, CancellationToken cancellationToken = default)
     {
         var normalizedKey = request.LicenseKey.Trim();
-        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
         if (license is null)
         {
             return Result<LicenseResponse>.Failure(ErrorCodes.LicenseNotFound, "License not found.");
@@ -211,7 +214,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
                 : LicenseStatus.Activated;
         }
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync("License Extended", CurrentUser(), license.LicenseKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+        await _auditLogService.LogAsync("License Extended", CurrentUser(), LicenseKeyCrypto.Mask(license.LicenseKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
 
         return Result<LicenseResponse>.Success(ToResponse(license));
     }
@@ -219,7 +222,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
     public async Task<Result<LicenseResponse>> RevokeLicenseAsync(RevokeLicenseRequest request, CancellationToken cancellationToken = default)
     {
         var normalizedKey = request.LicenseKey.Trim();
-        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
         if (license is null)
         {
             return Result<LicenseResponse>.Failure(ErrorCodes.LicenseNotFound, "License not found.");
@@ -227,7 +230,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
 
         license.Status = LicenseStatus.Revoked;
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync("License Revoked", CurrentUser(), license.LicenseKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+        await _auditLogService.LogAsync("License Revoked", CurrentUser(), LicenseKeyCrypto.Mask(license.LicenseKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
 
         return Result<LicenseResponse>.Success(ToResponse(license));
     }
@@ -235,7 +238,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
     public async Task<Result<bool>> DeleteLicenseAsync(string licenseKey, CancellationToken cancellationToken = default)
     {
         var normalizedKey = licenseKey.Trim();
-        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
         if (license is null)
         {
             return Result<bool>.Failure(ErrorCodes.LicenseNotFound, "License not found.");
@@ -243,7 +246,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
 
         _context.Licenses.Remove(license);
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync("License Deleted", CurrentUser(), normalizedKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+        await _auditLogService.LogAsync("License Deleted", CurrentUser(), LicenseKeyCrypto.Mask(normalizedKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
 
         return Result<bool>.Success(true);
     }
@@ -265,7 +268,20 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
 
         if (!string.IsNullOrWhiteSpace(request.LicenseKey))
         {
-            query = query.Where(x => EF.Functions.Like(x.LicenseKey, $"%{request.LicenseKey}%"));
+            var term = request.LicenseKey.Trim();
+            // The key column is encrypted at rest, so substring search runs on
+            // the stored prefix. A full key still finds its exact row by hash.
+            if (term.Length >= Prefix.Length + 1 + (SegmentCount * SegmentLength) + (SegmentCount - 1))
+            {
+                query = query.Where(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(term));
+            }
+            else
+            {
+                var candidate = term.Replace("-", "").ToUpperInvariant();
+                query = candidate.Length == 0
+                    ? query.Where(x => false)
+                    : query.Where(x => x.LicenseKeyPrefix != null && x.LicenseKeyPrefix.Replace("-", "").ToUpper().Contains(candidate));
+            }
         }
 
         if (request.Status is not null)
@@ -301,7 +317,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
     {
         var normalizedKey = licenseKey.Trim();
         var license = await _context.Licenses.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+            .SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
 
         return license is null
             ? Result<LicenseResponse>.Failure(ErrorCodes.LicenseNotFound, "License not found.")
@@ -312,7 +328,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
     {
         var normalizedKey = licenseKey.Trim();
         var normalizedHash = machineHash.Trim();
-        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKey == normalizedKey, cancellationToken);
+        var license = await _context.Licenses.SingleOrDefaultAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(normalizedKey), cancellationToken);
         if (license is null)
         {
             return Result<LicenseResponse>.Failure(ErrorCodes.LicenseNotFound, "License not found.");
@@ -338,7 +354,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
         license.LastValidation = DateTime.UtcNow;
         license.LastSeen = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync("Heartbeat", CurrentUser(), license.LicenseKey, "Success", CurrentIp(), cancellationToken: cancellationToken);
+        await _auditLogService.LogAsync("Heartbeat", CurrentUser(), LicenseKeyCrypto.Mask(license.LicenseKey), "Success", CurrentIp(), cancellationToken: cancellationToken);
 
         return Result<LicenseResponse>.Success(ToResponse(license));
     }
@@ -360,7 +376,7 @@ public sealed class LicenseService(ApplicationDbContext context, IAuditLogServic
         while (true)
         {
             var candidate = CreateLicenseKey();
-            var exists = await _context.Licenses.AnyAsync(x => x.LicenseKey == candidate, cancellationToken);
+            var exists = await _context.Licenses.AnyAsync(x => x.LicenseKeyHash == LicenseKeyCrypto.Hash(candidate), cancellationToken);
 
             if (!exists)
             {

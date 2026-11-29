@@ -97,3 +97,8 @@ cache/
 # OS
 ############################
 .DS_Store
+# Secret vaults and key material (never commit)
+Keys/private.pem*
+Keys/valuekey.vault
+Keys/datakey.bin
+*.vault
