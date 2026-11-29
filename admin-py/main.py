@@ -22,9 +22,10 @@ import api
 import components
 import theme
 from components import SidebarNav, Toast, fade_in
-from pages_admin import DashboardPage, GeneratePage, LicensesPage, LoginPage, SettingsPage
+from pages_admin import (AuditPage, DashboardPage, GeneratePage, LicensesPage, LoginPage,
+                         SettingsPage)
 
-NAV_ITEMS = ["◫   Dashboard", "▤   Licences", "＋   Generate"]
+NAV_ITEMS = ["◫   Dashboard", "▤   Licences", "＋   Generate", "☰   Audit"]
 SETTINGS_ITEM = ["⚙   Settings"]
 
 
@@ -84,11 +85,12 @@ class MainWindow(QMainWindow):
         self.generate = GeneratePage(self.api)
         self.generate.generated.connect(
             lambda data: self._toast(f"Issued {data.get('licenseKey')}", "success"))
+        self.audit = AuditPage(self.api)
         self.settings = SettingsPage(self.api)
         self.settings.theme_changed.connect(self._set_dark)
         self.settings.font_changed.connect(self._set_font_scale)
         self.settings.sign_out.connect(self._sign_out)
-        for page in (self.dashboard, self.licenses, self.generate, self.settings):
+        for page in (self.dashboard, self.licenses, self.generate, self.audit, self.settings):
             self.pages.addWidget(page)
         content_layout.addWidget(self.pages)
         self.toast = Toast(self.content)
@@ -140,7 +142,7 @@ class MainWindow(QMainWindow):
         self.nav.set_index(index, animate=self.isVisible())
         if changed:
             fade_in(self.pages.currentWidget())
-        if index in (0, 1):
+        if index in (0, 1, 3):
             self._refresh()
 
     def _toast(self, message: str, kind: str = "info") -> None:
@@ -153,6 +155,7 @@ class MainWindow(QMainWindow):
         try:
             self.dashboard.refresh()
             self.licenses.refresh()
+            self.audit.refresh()
             self.settings.refresh()
         except api.ApiError as error:
             self.statusBar().showMessage(str(error))
@@ -179,6 +182,7 @@ class MainWindow(QMainWindow):
             self.toast.set_palette_tokens(self._palette)
             self.dashboard.set_palette_tokens(self._palette)
             self.licenses.set_palette_tokens(self._palette)
+            self.audit.set_palette_tokens(self._palette)
             self.settings.set_palette_tokens(self._palette)
 
     # -- window ---------------------------------------------------------------

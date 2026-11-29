@@ -25,10 +25,11 @@ runs except the server URL field default; the JWT lives in memory only.
 | Dashboard | Total / activated / not-activated / revoked counts, expiry within 30 days, five latest keys | `GET /api/licenses` |
 | Licences | Search by key, filter by status, extend by 30/90/180/365 days, revoke, copy key | `GET /api/licenses`, `POST /api/licenses/extend`, `POST /api/licenses/revoke` |
 | Generate | Validity in months/days/hours/minutes plus notes, shows and copies the new key | `POST /api/licenses` |
+| Audit | Read-only audit trail with administrator/action filters | `GET /api/audit` |
 | Settings | Server URL + connection test, dark mode, font size, sign out | `GET /api/version` |
 
-`Ctrl+1` … `Ctrl+4` switch pages. Auditing stays in the server's Razor dashboard
-(`/dashboard/audit`) — there is no JSON audit endpoint to consume.
+`Ctrl+1` … `Ctrl+4` switch pages. The audit page reads the new JWT endpoint
+`GET /api/audit` (added alongside the Razor dashboard view, which still works).
 
 ## Render check
 

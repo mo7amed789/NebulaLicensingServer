@@ -22,6 +22,19 @@ import main as app_main
 
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 
+AUDIT_FIXTURES = [
+    {"createdAt": (NOW - timedelta(minutes=2)).isoformat(), "action": "Administrator Login",
+     "administrator": "admin", "result": "Success", "licenseKey": None, "ipAddress": "::1"},
+    {"createdAt": (NOW - timedelta(minutes=8)).isoformat(), "action": "License Activated",
+     "administrator": None, "result": "Success", "licenseKey": "NBL-D14R-AH6V-V2MC-SDVO", "ipAddress": "192.168.1.24"},
+    {"createdAt": (NOW - timedelta(hours=3)).isoformat(), "action": "License Generated",
+     "administrator": "admin", "result": "Success", "licenseKey": "NBL-Q9KJ-8FQM-BAIQ-69WX", "ipAddress": "::1"},
+    {"createdAt": (NOW - timedelta(days=1)).isoformat(), "action": "License Validation Failed",
+     "administrator": None, "result": "Failure", "licenseKey": "NBL-7T2M-KK4P-ZX91-A1BC", "ipAddress": "10.0.0.7"},
+    {"createdAt": (NOW - timedelta(days=2)).isoformat(), "action": "License Revoked",
+     "administrator": "admin", "result": "Success", "licenseKey": "NBL-3K8P-QW2E-RT55-HH77", "ipAddress": "::1"},
+]
+
 FIXTURES = [
     {"licenseKey": "NBL-D14R-AH6V-V2MC-SDVO", "status": 1, "machineHash": "5858E08D25E0F82E1B1F225B",
      "expiresAt": (NOW + timedelta(days=365)).isoformat(), "notes": "Local Nebula desktop"},
@@ -54,6 +67,14 @@ def patch(monkey: bool = True) -> None:
     api.LicensingApi.extend = lambda self, key, when: {"licenseKey": key, "expiresAt": when}
     api.LicensingApi.revoke = lambda self, key: {"licenseKey": key, "status": 3}
 
+    def audit(self, user: str = "", action: str = "", page: int = 1, page_size: int = 100):
+        items = [row for row in AUDIT_FIXTURES
+                 if (not user or user.lower() in str(row.get("administrator", "")).lower())
+                 and (not action or action.lower() in str(row.get("action", "")).lower())]
+        return {"items": items, "page": 1, "pageSize": page_size, "totalCount": len(items)}
+
+    api.LicensingApi.audit = audit
+
 
 def main() -> int:
     output = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "renders")
@@ -78,7 +99,7 @@ def main() -> int:
     window._signed_in("admin")
     application.processEvents()
 
-    for index, name in enumerate(["dashboard", "licenses", "generate", "settings"]):
+    for index, name in enumerate(["dashboard", "licenses", "generate", "audit", "settings"]):
         window._navigate(index)
         application.processEvents()
         window._refresh()

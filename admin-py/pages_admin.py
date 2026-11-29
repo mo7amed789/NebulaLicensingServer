@@ -469,6 +469,76 @@ class SettingsPage(Page):
     def refresh(self) -> None:
         self.session_label.setText(f"Signed in as {self.api.username or '—'} · {self.api.base_url}")
 
+class AuditPage(Page):
+    """Read-only view of the audit trail (GET /api/audit)."""
+
+    def __init__(self, api_client, parent: QWidget | None = None):
+        super().__init__("Audit", "Every administrative action, newest first.", parent)
+        self.api = api_client
+        self._rows: list[dict] = []
+
+        toolbar = Card()
+        self.user = QLineEdit()
+        self.user.setPlaceholderText("Administrator…")
+        self.user.setClearButtonEnabled(True)
+        self.user.textChanged.connect(lambda: self.refresh())
+        self.action = QLineEdit()
+        self.action.setPlaceholderText("Action, e.g. License Revoked…")
+        self.action.setClearButtonEnabled(True)
+        self.action.textChanged.connect(lambda: self.refresh())
+        refresh = QPushButton("Refresh")
+        refresh.clicked.connect(lambda: self.refresh())
+        toolbar.add_layout(row(self.user, self.action, refresh, 1))
+        self.add(toolbar)
+
+        self.summary = QLabel("—")
+        self.summary.setObjectName("CardTitle")
+        self.add(self.summary)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["WHEN", "ADMIN", "ACTION", "RESULT", "LICENCE", "IP"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setItemDelegateForColumn(3, LicensePillDelegate(self.table))
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        self.table.verticalHeader().setDefaultSectionSize(42)
+        self.table.setFixedHeight(42 + 42 * 10)
+        self.add(self.table)
+        self.finish()
+
+    def set_palette_tokens(self, palette: dict) -> None:
+        self.table.itemDelegateForColumn(3).palette_tokens = palette
+
+    def refresh(self) -> None:
+        try:
+            data = self.api.audit(self.user.text().strip(), self.action.text().strip())
+        except api.ApiError as error:
+            self.summary.setText(str(error))
+            return
+        self._rows = data.get("items") or []
+        self.summary.setText(f"{data.get('totalCount', len(self._rows))} audit entries")
+        self.table.setRowCount(len(self._rows))
+        for index, row_data in enumerate(self._rows):
+            created = str(row_data.get("createdAt") or "").replace("T", " ")[:19]
+            result = str(row_data.get("result") or "")
+            kind = "success" if result.lower().startswith("success") else "danger"
+            self.table.setItem(index, 0, QTableWidgetItem(created))
+            self.table.setItem(index, 1, QTableWidgetItem(str(row_data.get("administrator") or "—")))
+            self.table.setItem(index, 2, QTableWidgetItem(str(row_data.get("action") or "")))
+            result_item = QTableWidgetItem(result or "—")
+            result_item.setData(Qt.UserRole, kind)
+            self.table.setItem(index, 3, result_item)
+            self.table.setItem(index, 4, QTableWidgetItem(str(row_data.get("licenseKey") or "—")))
+            self.table.setItem(index, 5, QTableWidgetItem(str(row_data.get("ipAddress") or "—")))
 
 def _parse(value) -> datetime | None:
     if not value:

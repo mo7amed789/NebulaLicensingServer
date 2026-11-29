@@ -98,3 +98,12 @@ class LicensingApi:
 
     def revoke(self, key: str) -> dict:
         return self._request("/api/licenses/revoke", "POST", {"LicenseKey": key}) or {}
+
+    # -- audit ----------------------------------------------------------------
+    def audit(self, user: str = "", action: str = "", page: int = 1, page_size: int = 100) -> dict:
+        query = {"Page": page, "PageSize": page_size}
+        if user:
+            query["User"] = user
+        if action:
+            query["Action"] = action
+        return self._request("/api/audit?" + urllib.parse.urlencode(query)) or {}
